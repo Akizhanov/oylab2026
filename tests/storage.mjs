@@ -46,7 +46,7 @@ try{
  await post({op:'hours',from:'10:00',to:'17:00'})
  await post({op:'block',title:'Курс',a:'2099-02-01T10:00',b:'2099-02-03T17:00'})
  await post({op:'tasks',rows:[{who:id,title:'Тексеру',a:'2099-01-10T10:00',b:'2099-01-10T12:00'}]},true)
- await post({op:'done',id:(await get()).tasks[0].id})
+ await post({op:'done',comment:'Готово',id:(await get()).tasks[0].id})
  userId='director'
  const previous=await get()
  db.close();db=new DatabaseSync(dbFile);handler=load()

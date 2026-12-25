@@ -10,6 +10,9 @@ export function free(p,a,b){
  const start=hoursOn(p,a.slice(0,10)),end=hoursOn(p,b.slice(0,10))
  return !start.off&&!end.off&&a.slice(11)>=start.from&&a.slice(11)<start.to&&b.slice(11)>end.from&&b.slice(11)<=end.to&&!p.blocks.some(x=>overlaps(a,b,x.a,x.b))
 }
+export function canAssign(s,p){
+ return !!p&&(p.id==='0'||p.id===s.manager||p.role===roles[2])
+}
 export function change(s,id,q){
  const p=s.people.find(x=>x.id===id),boss=id==='0',find=i=>s.people.find(x=>x.id===i)
  function check(ok,msg='Нет доступа'){if(!ok)throw Error(msg)}
@@ -43,11 +46,19 @@ export function change(s,id,q){
  case 'block':range(q);p.blocks.push({a:q.a,b:q.b,title:q.title,id:uid()});break
  case 'remove':p.blocks=p.blocks.filter(x=>x.id!==q.id);break
  case 'slot':range(q);check(roles.slice(0,2).includes(p.role)&&q.a>stamp()&&q.a.slice(0,10)===q.b.slice(0,10)&&free(p,q.a,q.b)&&!s.tasks.some(x=>!x.done&&x.a.slice(0,10)===x.b.slice(0,10)&&x.who===id&&overlaps(q.a,q.b,x.a,x.b))&&!s.slots.some(x=>x.who===id&&overlaps(q.a,q.b,x.a,x.b)),'Выберите свободное время в будущем');s.slots.push({id:uid(),who:id,a:q.a,b:q.b});break
- case 'done':{const t=s.tasks.find(x=>x.id===q.id);check(t&&(boss||t.who===id));t.done=!t.done;break}
+ case 'done':{
+ const t=s.tasks.find(x=>x.id===q.id)
+ check(t&&(boss||t.who===id))
+ check(!t.done,'Задача уже выполнена')
+ const comment=typeof q.comment==='string'?q.comment.trim():''
+ check(comment.length>0&&comment.length<=500,'Добавьте комментарий до 500 символов')
+ Object.assign(t,{done:true,comment,completedBy:id,completedAt:new Date().toISOString()})
+ break
+ }
  case 'tasks':
  for(const t of q.rows){
  range(t);check(t.title.trim(),'Укажите задачу')
- const u=find(t.who);check(u&&(boss||id===s.manager||id===t.who))
+ const u=find(t.who);check(u&&(canAssign(s,p)||id===t.who))
  check(free(u,t.a,t.b)&&(t.a.slice(0,10)!==t.b.slice(0,10)||!s.slots.some(x=>x.who===u.id&&overlaps(t.a,t.b,x.a,x.b))),u.name+' недоступен в выбранное время. Проверьте график.')
  s.tasks.push({id:uid(),title:t.title,a:t.a,b:t.b,who:t.who,by:id,file:q.file||null,done:false})
  }break
