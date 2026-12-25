@@ -11,7 +11,7 @@ function poll(now){
  signal(items,desktop,fresh=>{messages.push(...fresh.map(x=>x.stage));return true})
  return items
 }
-assert.equal(poll('11:29').length,0)
+assert.equal(poll('08:59').length,0)
 assert.deepEqual(poll('11:30').map(x=>x.task.id),['a'])
 assert.equal(sounds.size,0)
 context.state='running'
@@ -26,3 +26,24 @@ task.done=true
 assert.equal(poll('12:02').length,0)
 assert.equal(reminders(tasks,null,'2026-12-25T12:02').length,0)
 console.log('PASS reminders: 4 stages, 8 audio pulses, 4 notification calls, audio retry, only assigned, completion and logout')
+const weekTask={id:'w',who:'1',a:'2026-12-28T09:00',b:'2027-01-03T17:00'}
+const stages=[],used=new Set()
+function tick(date){
+ const items=reminders([weekTask],'1',date)
+ signal(items,used,fresh=>{stages.push(fresh[0].stage);return true})
+ return items
+}
+assert.equal(tick('2026-12-31T16:59').length,0)
+for(const date of ['2026-12-31','2027-01-01','2027-01-02']){
+ tick(date+'T17:00');tick(date+'T17:01')
+}
+for(const time of ['08:59','09:00','09:01','14:00','16:00','16:30','16:45','16:55','17:00','17:01'])tick('2027-01-03T'+time)
+assert.deepEqual(stages,[4320,2880,1440,480,180,60,30,15,5,0])
+assert.equal(caption(4320,false),'До сдачи 3 дня')
+assert.equal(caption(1440,true),'1 күн қалды')
+assert.equal(reminders([{...weekTask,a:'2027-01-03T09:00'}],'1','2027-01-02T17:00').length,0)
+const noon={...weekTask,b:'2027-01-03T12:00'}
+assert.deepEqual(reminders([noon],'1','2027-01-03T09:00').map(x=>x.stage),[180])
+assert.deepEqual(reminders([weekTask],'1','2027-01-03T16:57').map(x=>x.stage),[5])
+assert.deepEqual(reminders([{...weekTask,b:'2027-01-03T08:00'}],'1','2027-01-03T09:00').map(x=>x.stage),[0])
+console.log('PASS: weekly reminders across year boundary, morning, merged times, skipped intervals')

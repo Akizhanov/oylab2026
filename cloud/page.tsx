@@ -142,7 +142,7 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  if(!s)return <main>{tr(err||'Загрузка OYLAB…')}</main>
  if(s.locked)return <main className="welcome"><section>
  <header><strong><i><BookOpenCheck/></i>OYLAB</strong><span/>{toggle}</header>
- <h1>{tr('Вход в OYLAB')}</h1><small>{kz?'Тапсырма ескертулері · 30, 15 және 5 мин':'Напоминания о задачах · за 30, 15 и 5 минут'}</small>
+ <h1>{tr('Вход в OYLAB')}</h1><small>{kz?'Тапсырма ескертулері · 3 күннен 5 минутқа дейін':'Напоминания о задачах · от 3 дней до 5 минут'}</small>
  {modal==='Создать школу'?<form onSubmit={submit}>
  <input type="hidden" name="op" value="start"/>
  <label>{tr('Название школы')}<input required name="school" maxLength={180}/></label>
@@ -221,7 +221,7 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  <p>{tr('Пароль показывается один раз. Передайте его сотруднику лично.')}</p>
  <button className="primary" onClick={()=>open('')}>{tr('Готово')}</button></>:modal==='Мой кабинет'?<><p>{me.name} · {tr(me.role)}</p><button onClick={()=>go(6)}>{tr("Мой график")}</button><button onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button></>:modal==='Уведомления'?<div className="noticeSettings">
  <h3>{kz?'Менің тапсырмаларым':'Мои задачи'}</h3>
- <p>{kz?'Тапсыруға 30, 15 және 5 минут қалғанда әрі мерзімі жеткенде ескертеміз.':'Напомним за 30, 15 и 5 минут до сдачи и при наступлении срока.'}</p>
+ <p>{kz?'Бірнеше күндік тапсырмалар үшін 3, 2 және 1 күн бұрын ескертеміз. Тапсыратын күні Астана уақытымен 09:00-де, мерзімге 3 және 1 сағат, 30, 15 және 5 минут қалғанда және тапсыру уақытында хабарлаймыз.':'Для многодневных задач напомним за 3, 2 и 1 день. В день сдачи — в 09:00 по Астане, если срок ещё не прошёл, за 3 часа, за час, за 30, 15 и 5 минут и в момент сдачи.'}</p>
  <button className="soft" onClick={()=>enableAudio(true)}><Volume2/>{mode==='on'?(kz?'Дыбысты тексеру':'Проверить звук'):(kz?'Дыбысты қосу':'Включить звук')}</button>
  {mode==='on'&&<button onClick={()=>setMode('muted')}>{kz?'Дыбысты өшіру':'Выключить звук'}</button>}
  {mode==='unavailable'&&<p>{kz?'Бұл браузерде дыбыс қолжетімсіз':'Браузер не поддерживает звук'}</p>}
