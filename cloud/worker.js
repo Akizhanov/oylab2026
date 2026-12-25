@@ -115,7 +115,7 @@ async function handle(req,env){
  return new Response(file.body,{headers:{'Cache-Control':'private,no-store','Content-Type':'application/octet-stream','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'}})
  }
  const slots=s.slots.filter(x=>me||(!x.name&&x.a>stamp()&&free(s.people.find(p=>p.id===x.who),x.a,x.b))).map(x=>boss||x.who===id?x:{id:x.id,who:x.who,a:x.a,b:x.b,name:x.name?'Занято':''})
- const people=s.people.filter(p=>me||slots.some(x=>x.who===p.id)).map(({id,name,role,from,to,blocks,login})=>({id,name,role,from:me?from:'00:00',to:me?to:'23:59',blocks:me?blocks:[],login:boss?login:undefined}))
+ const people=s.people.filter(p=>me||slots.some(x=>x.who===p.id)).map(({id,name,role,from,to,blocks,login,schedule})=>({id,name,role,schedule:me?schedule:undefined,from:me?from:'00:00',to:me?to:'23:59',blocks:me?blocks:[],login:boss?login:undefined}))
  return json({school:s.school,code,id,people,slots,tasks,manager:me?s.manager:null})
 }
 export default {async fetch(req,env){try{return await handle(req,env)}catch{return fail('Ошибка сохранения. Обновите страницу и повторите.')}}}

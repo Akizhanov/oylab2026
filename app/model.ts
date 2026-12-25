@@ -3,8 +3,12 @@ export const roles=['Директор','Заместитель директор�
 export const stamp=()=>new Date(Date.now()+18000000).toISOString().slice(0,16)
 export const day=(d,n=0)=>new Date(Date.parse(d.slice(0,10))+86400000*n).toISOString().slice(0,10)
 export const overlaps=(a,b,c,d)=>a<d&&c<b
+export function hoursOn(p,date){
+ return p.schedule?.[date]||{from:p.from,to:p.to,off:false}
+}
 export function free(p,a,b){
- return a.slice(11)>=p.from && b.slice(11)<=p.to&&!p.blocks.some(x=>overlaps(a,b,x.a,x.b))
+ const start=hoursOn(p,a.slice(0,10)),end=hoursOn(p,b.slice(0,10))
+ return !start.off&&!end.off&&a.slice(11)>=start.from&&a.slice(11)<start.to&&b.slice(11)>end.from&&b.slice(11)<=end.to&&!p.blocks.some(x=>overlaps(a,b,x.a,x.b))
 }
 export function change(s,id,q){
  const p=s.people.find(x=>x.id===id),boss=id==='0',find=i=>s.people.find(x=>x.id===i)
@@ -24,6 +28,17 @@ export function change(s,id,q){
  check(q.name.trim()&&q.email&&!s.people.some(x=>x.email===q.email.toLowerCase()),'Проверьте имя и почту')
  s.people.push({name:q.name.trim(),role:q.role,email:q.email.toLowerCase(),id:uid(),blocks:[],from:'08:00',to:'18:00'});break
  case 'assign':check(boss&&roles.slice(2,4).includes(find(q.id)?.role));s.manager=q.id;break
+ case 'weekHours':{
+ const now=stamp(),first=day(now,-((new Date(day(now)).getUTCDay()+6)%7))
+ check(Array.isArray(q.days)&&q.days.length===7,'Проверьте часы')
+ const schedule={...p.schedule}
+ const valid=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)
+ q.days.forEach(({date,from,to,off},i)=>{
+ check(date===day(first,i)&&typeof off==='boolean'&&valid(from)&&valid(to)&&from<to,'Проверьте часы')
+ schedule[date]={from,to,off}
+ })
+ p.schedule=schedule
+ break}
  case 'hours':check(q.from<q.to,'Проверьте часы');Object.assign(p,{from:q.from,to:q.to});break
  case 'block':range(q);p.blocks.push({a:q.a,b:q.b,title:q.title,id:uid()});break
  case 'remove':p.blocks=p.blocks.filter(x=>x.id!==q.id);break

@@ -2,7 +2,7 @@
 'use client'
 import {useEffect,useState,useRef} from 'react'
 import {LayoutDashboard,CalendarDays,Users,FileUp,Clock3,CalendarCheck,Bell,Plus,ChevronLeft,ChevronRight,ChevronsUpDown,ClipboardList,CheckCircle2,CircleDashed,AlarmClock,Paperclip,X,Menu,School,BookOpenCheck,Settings2,UserRound,Volume2,Table2} from 'lucide-react'
-import {day,stamp,roles,free} from '../app/model'
+import {day,stamp,roles,free,hoursOn} from '../app/model'
 
 import {word} from '../app/word'
 
@@ -27,6 +27,44 @@ async function api(q?,file?){
  if(!r.ok)throw Error('Не удалось подключиться к школе')
  const x=await r.json();if(x.error)throw Error(x.error);return x
 }
+function WeekHours({me,today,lang,busy,act,tasks,slots,open,setDate}){
+ const kz=lang==='kk',first=week(today),last=day(first,6)
+ const [days,setDays]=useState(()=>Array.from({length:7},(_,i)=>{
+ const date=day(first,i)
+ return {date,...hoursOn(me,date)}
+ }))
+ const [saved,save]=useState(false)
+ const names=kz?['Дүйсенбі','Сейсенбі','Сәрсенбі','Бейсенбі','Жұма','Сенбі','Жексенбі']:['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье']
+ const format=d=>new Date(d+'T12:00').toLocaleDateString(kz?'kk-KZ':'ru-RU',{day:'numeric',month:'long'})
+ function patch(i,values){save(false);setDays(old=>old.map((v,j)=>j===i?{...v,...values}:v))}
+ return <section className="weekHours">
+ <h2>{kz?'Осы апта':'Текущая неделя'} · {format(first)} – {format(last)}</h2>
+ <p>{kz?'Астана уақыты. Өзгерістер тек осы аптаға қолданылады.':'Время Астаны. Изменения действуют только на эту неделю.'}</p>
+ <form onSubmit={async e=>{e.preventDefault();save(false);if(await act({op:'weekHours',days}))save(true)}}>
+ <fieldset disabled={busy}>
+ {days.map(({date,from,to,off},i)=>{
+ const onDay=x=>x.a<day(date,1)+'T00:00'&&x.b>date+'T00:00'
+ const appointments=slots.filter(x=>x.who===me.id&&onDay(x))
+ const blocks=me.blocks.filter(onDay)
+ const count=tasks.filter(t=>t.who===me.id&&!t.done&&onDay(t)).length
+ const time=x=>(x.a.startsWith(date)?x.a.slice(11):'00:00')+'–'+(x.b.startsWith(date)?x.b.slice(11):'24:00')
+ return <div key={date} className={'workday '+(date===today?'currentDay':'')}>
+ <div><b>{names[i]}</b><small>{format(date)}{date===today&&(kz?' · Бүгін':' · Сегодня')}</small></div>
+ <label className="offday"><input type="checkbox" checked={!!off} onChange={e=>patch(i,{off:e.target.checked})}/>{kz?'Демалыс':'Выходной'}</label>
+ <div className="times">{['from','to'].map((k,j)=><label key={k}>{j?(kz?'Аяқталуы':'До'):(kz?'Басталуы':'С')}<input type="time" required disabled={off} value={j?to:from} onChange={e=>patch(i,{[k]:e.target.value})}/></label>)}</div>
+ <button type="button" className="soft" onClick={()=>{setDate(date);open('Период недоступности')}}><Plus/>{kz?'Үзіліс':'Недоступность'}</button>
+ {(!!count||blocks.length>0||appointments.length>0)&&<div className="dayDetails">
+ {count>0&&<small>{kz?'Аяқталмаған тапсырмалар':'Незавершённые задачи'} · {count}</small>}
+ {appointments.map(x=><small key={x.id}>{kz?'Қабылдау':'Приём'} · {time(x)} · {x.name||(kz?'Бос':'Свободно')}</small>)}
+ {blocks.map(x=><small key={x.id}>{time(x)} · {x.title||(kz?'Қолжетімсіз':'Недоступен')} <button type="button" onClick={()=>act({op:'remove',id:x.id})}>{kz?'Алып тастау':'Убрать'}</button></small>)}
+ </div>}
+ </div>})}
+ <header><button className="primary">{kz?'Апта кестесін сақтау':'Сохранить график на неделю'}</button>{saved&&<span role="status">{kz?'Сақталды':'Сохранено'}</span>}</header>
+ </fieldset></form>
+ <small>{kz?'Бұрынғы тапсырмалар мен қабылдау жазбалары сақталады.':'Ранее назначенные задачи и записи на приём сохраняются.'}</small>
+ </section>
+}
+
 export default function Page(){
  const [credentials,C]=useState(null)
  const [lang,setLang]=useState('ru')
@@ -80,7 +118,7 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  if(result.credentials){C(result.credentials);open('Данные для входа');return}
  if(q.op==='login'){H(false);go(0);return}
  if(q.op==='start')go(0);if(q.op==='tasks'){R([]);go(boss?2:0)}
- open(q.op==='book'?'Запись подтверждена':'')
+ open(q.op==='book'?'Запись подтверждена':'');return true
  }catch(e){E(e.message)}finally{B(false)}
  }
  const on=(t,d)=>t.a.slice(0,10)<=d&&t.b.slice(0,10)>=d
@@ -114,10 +152,11 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  <div className="scroll"><table><thead><tr><th>{tr("Задача")}</th><th>{tr("Ответственный")}</th><th>{tr("Срок")}</th><th>{tr("Статус")}</th></tr></thead><tbody>{visible.map(t=><tr key={t.id} onClick={()=>open('Задача '+t.id)}><td>{t.title} {t.file&&<Paperclip size={14}/>}</td><td><header>{avatar(person(t.who))}{person(t.who).name}</header></td><td>{(page===2||!t.b.startsWith(date))&&<small>{fmt(t.b)}</small>}{t.b.slice(11)}</td><td><em className={'c'+status(t)}>{tr(labels[status(t)])}</em></td></tr>)}</tbody></table></div>{!visible.length&&<p>{tr("Задач по выбранным условиям нет")}</p>}</section></div>
  {page===0&&<div>{calendar()}<section><header><h2>{tr("Личный приём")}</h2><span/><button onClick={()=>go(5)}><ChevronRight/></button></header>{slots.filter(x=>x.a>now&&x.who===id).slice(0,3).map(x=><header className="visit" key={x.id}><i><CalendarCheck/></i><div>{fmt(x.a)}, {x.a.slice(11)}<small>{x.name||tr('Свободное время')}</small></div></header>)}<button className="soft" onClick={()=>go(5)}>{tr("График приёма")}</button></section></div>}</div></>}
  {page===1&&calendar(true)}
- {page===3&&<section><button className="soft" onClick={()=>open('Добавить сотрудника')}><Plus/>{tr("Добавить сотрудника")}</button><p>{tr("Заместителей директора ·")} {people.filter(p=>p.role===roles[1]).length} {tr("из 11. Добавьте минимум двух.")}</p>{people.map(p=><header className="line" key={p.id}>{avatar(p)}<div>{p.name}<small>{tr(p.role)} · {p.from}–{p.to}</small>{p.blocks.map(b=><small key={b.id}>{b.a.replace('T',' ')} – {b.b.replace('T',' ')}</small>)}</div><span/>{p.id!=='0'&&<div>{p.login&&<small>{tr('Логин')} · {p.login}</small>}<button className="soft" disabled={busy} onClick={()=>{if(!p.login||confirm(tr('Заменить пароль и завершить вход сотрудника?')))act({op:'issue',id:p.id})}}>{tr(p.login?'Новый пароль':'Выдать доступ')}</button></div>}{p.id===s.manager?tr('Ответственный'):roles.slice(2,4).includes(p.role)&&<button className="soft" onClick={()=>act({op:'assign',id:p.id})}>{tr("Назначить ответственным")}</button>}</header>)}</section>}
+ {page===3&&<section><button className="soft" onClick={()=>open('Добавить сотрудника')}><Plus/>{tr("Добавить сотрудника")}</button><p>{tr("Заместителей директора ·")} {people.filter(p=>p.role===roles[1]).length} {tr("из 11. Добавьте минимум двух.")}</p>{people.map(p=><header className="line" key={p.id}>{avatar(p)}<div>{p.name}<small>{tr(p.role)} · {tr('Сегодня')} · {hoursOn(p,today).off?(lang==='kk'?'Демалыс':'Выходной'):hoursOn(p,today).from+'–'+hoursOn(p,today).to}</small>{p.blocks.map(b=><small key={b.id}>{b.a.replace('T',' ')} – {b.b.replace('T',' ')}</small>)}</div><span/>{p.id!=='0'&&<div>{p.login&&<small>{tr('Логин')} · {p.login}</small>}<button className="soft" disabled={busy} onClick={()=>{if(!p.login||confirm(tr('Заменить пароль и завершить вход сотрудника?')))act({op:'issue',id:p.id})}}>{tr(p.login?'Новый пароль':'Выдать доступ')}</button></div>}{p.id===s.manager?tr('Ответственный'):roles.slice(2,4).includes(p.role)&&<button className="soft" onClick={()=>act({op:'assign',id:p.id})}>{tr("Назначить ответственным")}</button>}</header>)}</section>}
  {page===4&&<section><h2>{tr("Импорт плана ВШК")}</h2><p>{tr("Таблица Word (.docx) с колонками «Мероприятие», «Ответственный», «Срок» (ДД.ММ.ГГГГ). Проверьте распознанные строки и время перед назначением.")}</p><input lang={lang} type="file" accept=".docx" onChange={async e=>{E('');R([]);try{const r=await word(e.target.files[0],people);if(!r.length)throw Error();R(r)}catch{E('Не удалось прочитать таблицу. Проверьте формат и заголовки.')}}}/>{rows.map((r,i)=><div className="import" key={i}><small>{r.raw}</small>{['title','who','a','b'].map(k=>{const props={value:r[k],onChange:e=>R(rows.map(x=>x===r?{...x,[k]:e.target.value}:x))};return k==='who'?<select key={k} {...props}><option value="">{tr("Выберите сотрудника")}</option>{options}</select>:<input key={k} type={k==='title'?'text':'datetime-local'} {...props}/>})}<button onClick={()=>R(rows.filter(x=>x!==r))}>{tr("Убрать")}</button></div>)}{!!rows.length&&<button className="primary" disabled={rows.some(x=>!x.who||!x.a||!x.b)} onClick={()=>act({op:'tasks',rows})}>{tr("Назначить задачи (")}{rows.length})</button>}</section>}
  {page===5&&<>{roles.slice(0,2).includes(me.role)&&<button className="primary" onClick={()=>open('Открыть время приёма')}>{tr("Добавить время приёма")}</button>}<p>{tr("Ссылка для родителей ·")} {location.origin}/#parents/{s.code}</p>{schedule}</>}
- {page===6&&<section><form onSubmit={submit}><h2>{tr("Ежедневный график · Астана")}</h2><input type="hidden" name="op" value="hours"/><input type="time" required name="from" defaultValue={me.from}/><input type="time" required name="to" defaultValue={me.to}/><button className="primary">{tr("Сохранить часы")}</button></form><h2>{tr("Недоступность")}</h2>{me.blocks.map(x=><p key={x.id}>{x.title} · {x.a.replace('T',' ')} – {x.b.replace('T',' ')}<button onClick={()=>act({op:'remove',id:x.id})}><X/></button></p>)}<button className="soft" onClick={()=>open('Период недоступности')}>{tr("Добавить период")}</button><p>{tr("Изменения ограничивают новые назначения. Проверьте ранее назначенные задачи и записи.")}</p></section>}
+ {page===6&&<><WeekHours key={me.id+week(today)} me={me} today={today} busy={busy} lang={lang} act={act} tasks={tasks} slots={slots} open={open} setDate={D}/>
+ {me.blocks.some(b=>b.b.slice(0,10)<week(today)||b.a.slice(0,10)>day(week(today),6))&&<section><h2>{lang==='kk'?'Басқа кезеңдер':'Другие периоды недоступности'}</h2>{me.blocks.filter(b=>b.b.slice(0,10)<week(today)||b.a.slice(0,10)>day(week(today),6)).map(x=><p key={x.id}>{x.title} · {x.a.replace('T',' ')} – {x.b.replace('T',' ')}<button onClick={()=>act({op:'remove',id:x.id})}><X/></button></p>)}</section>}</>}
  </article></main></>}
  {modal&&<div className="shade"><section className="dialog"><header><h2>{tr(modal.startsWith('Задача ')?'Карточка задачи':modal.startsWith('Запись ')&&modal!=='Запись подтверждена'?'Запись на приём':modal)}</h2><span/><button onClick={()=>open('')}><X/></button></header>
  {modal==='Данные для входа'&&credentials?<><p>{credentials.name}</p><div className="codes">{tr('Логин')} <b>{credentials.login}</b>{tr('Пароль')} <b>{credentials.password.slice(0,5)} {credentials.password.slice(5)}</b></div>
