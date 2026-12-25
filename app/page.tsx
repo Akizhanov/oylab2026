@@ -1,0 +1,133 @@
+// @ts-nocheck
+'use client'
+import {useEffect,useState,useRef} from 'react'
+import {LayoutDashboard,CalendarDays,Users,FileUp,Clock3,CalendarCheck,Bell,Plus,ChevronLeft,ChevronRight,ChevronsUpDown,ClipboardList,CheckCircle2,CircleDashed,AlarmClock,Paperclip,X,Menu,School,BookOpenCheck,Settings2,UserRound,Volume2,Table2} from 'lucide-react'
+import {day,stamp,roles,free} from './model'
+
+import {word} from './word'
+import {chatGPTSignInPath,chatGPTSignOutPath} from './paths'
+import {kk} from './kk'
+const week=d=>day(d,-(new Date(d).getUTCDay()+6)%7)
+const nav=['Циклограмма','Календарь','Сводная таблица','Сотрудники','План ВШК','Личный приём','Мой график']
+const icons=[LayoutDashboard,CalendarDays,Table2,Users,FileUp,CalendarCheck,Clock3]
+const labels=['Всего задач','В работе','Выполнено','Просрочено']
+const short=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+const status=t=>t.done?2:t.b<stamp()?3:1
+const initial=n=>n.split(' ').map(x=>x[0]).slice(0,2).join('')
+async function api(q?,file?){
+ const f=new FormData();f.set('q',JSON.stringify(q||{}));if(file?.size)f.set('file',file)
+ const r=await fetch(location.hash==='#parents'?'/api?parents=1':'/api',q?{method:'POST',headers:{'x-oylab':'1'},body:f}:{cache:'no-store'})
+ if(!r.ok)throw Error('Не удалось подключиться к школе')
+ const x=await r.json();if(x.error)throw Error(x.error);return x
+}
+export default function Page(){
+ const [credentials,C]=useState(null)
+ const [lang,setLang]=useState('ru')
+ useEffect(()=>{try{if(localStorage.getItem('oy-language')==='kk')setLang('kk')}catch{}},[])
+ useEffect(()=>{document.documentElement.lang=lang;document.title='OYLAB · '+(lang==='kk'?'Мектеп циклограммасы':'Циклограмма школы')},[lang])
+ const tr=x=>lang==='kk'?(kk[x]??x?.replace(' недоступен в выбранное время. Проверьте график.',' таңдалған уақытта бос емес. Кестені тексеріңіз.')):x
+ const toggle=<div className="language">{['kk','ru'].map(k=><button type="button" key={k} lang={k} aria-pressed={lang===k} onClick={()=>{setLang(k);try{localStorage.setItem('oy-language',k)}catch{}}}>{k==='kk'?'ҚАЗ':'РУС'}</button>)}</div>
+ const fmt=(d,opt={day:'numeric',month:'long'})=>new Date(d.slice(0,10)+'T12:00').toLocaleDateString(lang==='kk'?'kk-KZ':'ru',opt)
+const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
+
+ const [s,S]=useState(null),[page,P]=useState(0),[modal,M]=useState(''),[date,D]=useState(''),[filter,F]=useState(0),[who,W]=useState(''),[err,E]=useState(''),[rows,R]=useState([]),[menu,U]=useState(false),[now,N]=useState(''),[alarm,A]=useState(''),[sound,V]=useState(false),[parent,H]=useState(false),[busy,B]=useState(false),[period,L]=useState(0)
+ const audio=useRef(null),seen=useRef(new Set())
+ const today=now.slice(0,10)
+ async function refresh(){
+ try{let data=await api();S(data);if(data.locked){C(null);M('');P(0);R([]);A('');U(false);F(0);W('');H(location.hash==='#parents')}else if(!data.empty&&!data.id)H(true)}catch(e){E(e.message)}
+ }
+ useEffect(()=>{D(day(stamp()));N(stamp());H(location.hash==='#parents');refresh();let t=setInterval(()=>N(stamp()),10000);return()=>clearInterval(t)},[])
+ useEffect(()=>{if(!s||s.empty||s.locked)return;let i=setInterval(refresh,30000);return()=>clearInterval(i)},[s?.locked,s?.empty,!!s])
+ function beep(){let c=audio.current;if(!c)return;let o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=760;g.gain.value=.12;g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.85);o.start();o.stop(c.currentTime+.9)}
+ useEffect(()=>{if(!s||parent||s.empty||s.locked)return
+ const due=s.tasks.filter(t=>!t.done&&t.who===s.id&&Date.parse(t.b+'Z')-Date.parse(now+'Z')<=1800000).filter(t=>{let k=t.id+t.b+status(t);if(seen.current.has(k))return false;seen.current.add(k);return true})
+ if(due.length){const msg=due.map(t=>tr(t.b<now?'Срок истёк':'Осталось до 30 минут')+' · '+t.title+' · '+t.b.replace('T',' ')).join('\n');A(msg);beep();try{if(sound&&Notification.permission==='granted')new Notification('OYLAB',{body:msg})}catch{}}
+ },[now,s,sound,parent])
+ if(!s)return <main>{tr(err||'Загрузка OYLAB…')}</main>
+ if(s.locked)return <main className="welcome"><section>
+ <header><strong><i><BookOpenCheck/></i>OYLAB</strong><span/>{toggle}</header>
+ <h1>{tr('Вход в OYLAB')}</h1>
+ {!s.signed?<><p>{tr('Войдите в ChatGPT с почтой, которую директор указал для вашего кабинета.')}</p>
+ <a className="primary entry" target="_top" href={chatGPTSignInPath(parent?'/#parents':'/')}>{tr(parent?'Запись на приём':'Войти через ChatGPT')}</a>
+ {!parent&&<a className="entry" target="_top" href={chatGPTSignInPath('/#parents')}>{tr('Для родителей')}</a>}</>:<>
+ {s.director?<><p>{tr('Ваш аккаунт привязан к кабинету директора.')}</p><button className="primary" disabled={busy} onClick={()=>act({op:'login',director:true})}>{tr('Войти как директор')}</button></>:<form onSubmit={submit}>
+ <p>{tr('Введите данные, которые выдал директор.')}</p>
+ <input type="hidden" name="op" value="login"/>
+ <label>{tr('Логин')}<input required inputMode="numeric" autoComplete="username" name="login" maxLength={12}/></label>
+ <label>{tr('Пароль')}<input required inputMode="numeric" type="password" name="password" autoComplete="current-password" maxLength={32}/></label>
+ <button className="primary" disabled={busy}>{tr('Войти в кабинет')}</button>
+ <small>{tr('Забыли пароль? Попросите директора выдать новый.')}</small>
+ </form>}
+ <a className="entry" href="/#parents" onClick={()=>{location.hash='parents';location.reload()}}>{tr('Для родителей')}</a>
+ <a className="entry" target="_top" href={chatGPTSignOutPath('/')}>{tr('Сменить аккаунт ChatGPT')}</a></>}
+ {err&&<p role="alert">{tr(err)}</p>}</section></main>
+ if(s.empty)return <main className="welcome"><section>
+ <header><strong><i><BookOpenCheck/></i>OYLAB</strong><span/>{toggle}</header>
+ {modal==='Создать школу'?<form onSubmit={e=>{e.preventDefault();H(false);act({op:'start',school:e.currentTarget.school.value.trim(),name:e.currentTarget.elements.namedItem('director').value.trim()})}}>
+ <h1>{tr("Создать школу")}</h1><p>{tr("Ваш аккаунт станет кабинетом директора.")}</p>
+ <label>{tr("Название школы")}<input autoFocus required name="school" maxLength={180} pattern=".*\S.*"/></label>
+ <label>{tr("ФИО директора")}<input required name="director" maxLength={150} pattern=".*\S.*"/></label>
+ <button className="primary" disabled={busy}>{tr(busy?'Создаём школу…':'Создать школу')}</button>
+ <button type="button" disabled={busy} onClick={()=>open('')}>{tr("Назад")}</button></form>:<>
+ <h1>{tr("Циклограмма школы")}</h1><p>{tr("Создайте кабинет директора, чтобы добавить сотрудников, распределять задачи и планировать приём родителей.")}</p>
+ <button className="primary" onClick={()=>open('Создать школу')}><Plus/>{tr("Создать школу")}</button></>}
+ {err&&<p role="alert">{tr(err)}</p>}</section></main>
+ const {people,tasks,slots,id}=s,person=i=>people.find(p=>p.id===i),me=person(id),boss=id==='0',send=boss||id===s.manager
+ function open(x){if(x!=='Данные для входа')C(null);E('');M(x);U(false)}
+ function go(i){P(i);F(0);W('');open('')}
+ async function act(q,file?){
+ if(busy)return;B(true);E('')
+ try{const result=await api(q,file)
+ if(q.op==='logout'){location.replace(chatGPTSignOutPath('/'));return}
+ await refresh()
+ if(result.credentials){C(result.credentials);open('Данные для входа');return}
+ if(q.op==='login'){H(false);go(0);return}
+ if(q.op==='start')go(0);if(q.op==='tasks'){R([]);go(boss?2:0)}
+ open(q.op==='book'?'Запись подтверждена':'')
+ }catch(e){E(e.message)}finally{B(false)}
+ }
+ const on=(t,d)=>t.a.slice(0,10)<=d&&t.b.slice(0,10)>=d
+ const list=tasks.filter(t=>(page===2||on(t,date))&&(!who||t.who===who)).sort((x,y)=>x.b.localeCompare(y.b))
+ const visible=list.filter(t=>!filter||status(t)===filter)
+ const alerts=tasks.filter(t=>!t.done&&Date.parse(t.b+'Z')-Date.parse(now+'Z')<=1800000)
+ const options=people.map(p=><option key={p.id} value={p.id}>{p.name} · {tr(p.role)}</option>)
+ const avatar=p=><span className={'avatar c'+(people.indexOf(p)%4)}>{initial(p.name)}</span>
+ function move(n){let d=new Date(date.slice(0,7)+'-01');d.setUTCMonth(d.getUTCMonth()+n);D(day(d.toISOString()))}
+ function calendar(big=false){return <section className={'cal '+(big?'big':'')}><header><b>{month(date)}</b><span/><button onClick={()=>move(-1)}><ChevronLeft/></button><button onClick={()=>move(1)}><ChevronRight/></button></header><div className="grid">{short.map(x=><small key={x}>{tr(x)}</small>)}{Array.from({length:42},(_,i)=>{let d=day(week(date.slice(0,7)+'-01'),i),ts=tasks.filter(t=>on(t,d));return <button key={d} className={(d===date?'active':d===today?'today':d.slice(0,7)!==date.slice(0,7)?'muted':'')+(ts.length?' dot':'')} onClick={()=>{D(d);F(0);if(big)go(0)}}>{+d.slice(-2)}{big&&ts.length>0&&<small>{ts.length} {tr("зад.")}</small>}</button>})}</div></section>}
+ const schedule=people.filter(p=>roles.slice(0,2).includes(p.role)).map(p=><section key={p.id}><header>{avatar(p)}<div><b>{p.name}</b><small>{tr(p.role)}</small></div></header>{!slots.some(x=>x.who===p.id&&x.a>now&&!x.name&&free(p,x.a,x.b))&&<p>{tr("Нет свободных окон")}</p>}{slots.filter(x=>x.who===p.id&&x.a>now&&(!parent&&(boss||id===p.id)||!x.name&&free(p,x.a,x.b))).sort((a,b)=>a.a.localeCompare(b.a)).map(x=><p key={x.id}><button disabled={!!x.name||!free(p,x.a,x.b)} className="soft" onClick={()=>open('Запись '+x.id)}>{fmt(x.a)} · {x.a.slice(11)}–{x.b.slice(11)}</button> {x.phone?x.name:tr(x.name)} {x.phone}</p>)}</section>)
+ const range=<><label>{tr("Начало")}<input type="datetime-local" name="a" required defaultValue={date+'T09:00'}/></label><label>{tr("Окончание")}<input type="datetime-local" name="b" required defaultValue={date+'T17:00'}/></label></>
+ const logo=<strong><i><BookOpenCheck/></i>OYLAB</strong>
+ function submit(e){
+ e.preventDefault();let q=Object.fromEntries(new FormData(e.target)),file=q.file;delete q.file
+ if(modal==='Новая задача'){
+ const ids=q.who==='all'?people.map(p=>p.id):[q.who]
+ act({op:'tasks',rows:ids.map(who=>({...q,who}))},file)
+ }else if(modal.startsWith('Запись '))act({...q,op:'book',id:modal.slice(7)})
+ else act(q)
+ }
+ return <>{parent?<main className="parent"><header>{logo}<span/>{toggle}</header><h1>{tr("Запись на личный приём")}</h1><p>{s.school} {tr("· Время Астаны")} </p>{schedule}{!me&&<a className="entry" href="/">{tr('Войти в кабинет')}</a>}{me&&<button onClick={()=>{H(false);location.hash=''}}>{tr("Мой кабинет")}</button>}</main>:<>
+ <aside className={menu?'show':''}>{logo}<small>{tr("РАБОЧЕЕ ПРОСТРАНСТВО")}</small>{nav.map((x,i)=>{let Icon=icons[i];return (boss||![2,3].includes(i))&&(send||i!==4)?<button className={page===i?'selected':''} key={x} onClick={()=>go(i)}><Icon/>{tr(x)}</button>:null})}<div style={{flex:1}}/><button onClick={()=>{H(true);location.hash='parents'}}><UserRound/>{tr("Для родителей")}</button><button onClick={()=>open('Мой кабинет')}>{avatar(me)}<div>{me.name}<small>{tr(me.role)}</small></div><ChevronsUpDown/></button></aside>
+ {menu&&<div className="shade" onClick={()=>U(false)}/>}
+ <main><header className="top"><button className="mobile" onClick={()=>U(true)}><Menu/></button><School/>{s.school}<span/>{toggle}<button className="exit" onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button><button className="bell"  onClick={()=>open('Уведомления')}><Bell/>{alerts.length>0&&<i/>}</button></header>
+ <article><header><div><h1>{tr(nav[page])}</h1><small>{tr(me.role)} · {+today.slice(0,4)-(+today.slice(5,7)<9)}–{+today.slice(0,4)+(+today.slice(5,7)>=9)} {tr("учебный год")}</small></div><span/><button className="primary" onClick={()=>{L(0);open('Новая задача')}}><Plus/>{tr("Новая задача")}</button></header>
+ {[0,2].includes(page)&&<>
+ <div className="stats">{labels.map((l,i)=>{const Icon=[ClipboardList,CircleDashed,CheckCircle2,AlarmClock][i];return <button key={l} className={'stat c'+i+(filter===i&&i?' picked':'')} onClick={()=>F(i===filter?0:i)}><i><Icon/></i><div><small>{tr(l)}</small><b>{i?list.filter(t=>status(t)===i).length:list.length}</b></div></button>})}</div>
+ <div className={page===0?'layout':''}><div>{page===0&&<section className="strip"><header><button onClick={()=>D(day(date,-7))}><ChevronLeft/></button><b>{fmt(week(date))} – {fmt(day(week(date),6))}</b><button onClick={()=>D(day(date,7))}><ChevronRight/></button><span/><button className="soft" onClick={()=>D(today)}>{tr("Сегодня")}</button></header><div className="grid">{short.map((x,i)=>{let d=day(week(date),i);return <button key={x} className={date===d?'active':''} onClick={()=>{D(d);F(0)}}>{tr(x)}<b>{+d.slice(-2)}</b></button>})}</div></section>}
+ <section><header><h2>{page===2?tr('Все задачи'):tr('Задачи на ')+fmt(date)}</h2><span/><select aria-label={tr("Исполнитель")} value={who} onChange={e=>W(e.target.value)}><option value="">{tr("Все сотрудники")}</option>{options}</select></header>
+ <div className="scroll"><table><thead><tr><th>{tr("Задача")}</th><th>{tr("Ответственный")}</th><th>{tr("Срок")}</th><th>{tr("Статус")}</th></tr></thead><tbody>{visible.map(t=><tr key={t.id} onClick={()=>open('Задача '+t.id)}><td>{t.title} {t.file&&<Paperclip size={14}/>}</td><td><header>{avatar(person(t.who))}{person(t.who).name}</header></td><td>{(page===2||!t.b.startsWith(date))&&<small>{fmt(t.b)}</small>}{t.b.slice(11)}</td><td><em className={'c'+status(t)}>{tr(labels[status(t)])}</em></td></tr>)}</tbody></table></div>{!visible.length&&<p>{tr("Задач по выбранным условиям нет")}</p>}</section></div>
+ {page===0&&<div>{calendar()}<section><header><h2>{tr("Личный приём")}</h2><span/><button onClick={()=>go(5)}><ChevronRight/></button></header>{slots.filter(x=>x.a>now&&x.who===id).slice(0,3).map(x=><header className="visit" key={x.id}><i><CalendarCheck/></i><div>{fmt(x.a)}, {x.a.slice(11)}<small>{x.name||tr('Свободное время')}</small></div></header>)}<button className="soft" onClick={()=>go(5)}>{tr("График приёма")}</button></section></div>}</div></>}
+ {page===1&&calendar(true)}
+ {page===3&&<section><button className="soft" onClick={()=>open('Добавить сотрудника')}><Plus/>{tr("Добавить сотрудника")}</button><p>{tr("Заместителей директора ·")} {people.filter(p=>p.role===roles[1]).length} {tr("из 11. Добавьте минимум двух.")}</p>{people.map(p=><header className="line" key={p.id}>{avatar(p)}<div>{p.name}<small>{tr(p.role)} · {p.from}–{p.to}</small>{p.blocks.map(b=><small key={b.id}>{b.a.replace('T',' ')} – {b.b.replace('T',' ')}</small>)}</div><span/>{p.id!=='0'&&<div><small>{p.email}</small>{p.login&&<small>{tr('Логин')} · {p.login}</small>}<button className="soft" disabled={busy} onClick={()=>{if(!p.login||confirm(tr('Заменить пароль и завершить вход сотрудника?')))act({op:'issue',id:p.id})}}>{tr(p.login?'Новый пароль':'Выдать доступ')}</button></div>}{p.id===s.manager?tr('Ответственный'):roles.slice(2,4).includes(p.role)&&<button className="soft" onClick={()=>act({op:'assign',id:p.id})}>{tr("Назначить ответственным")}</button>}</header>)}</section>}
+ {page===4&&<section><h2>{tr("Импорт плана ВШК")}</h2><p>{tr("Таблица Word (.docx) с колонками «Мероприятие», «Ответственный», «Срок» (ДД.ММ.ГГГГ). Проверьте распознанные строки и время перед назначением.")}</p><input lang={lang} type="file" accept=".docx" onChange={async e=>{E('');R([]);try{const r=await word(e.target.files[0],people);if(!r.length)throw Error();R(r)}catch{E('Не удалось прочитать таблицу. Проверьте формат и заголовки.')}}}/>{rows.map((r,i)=><div className="import" key={i}><small>{r.raw}</small>{['title','who','a','b'].map(k=>{const props={value:r[k],onChange:e=>R(rows.map(x=>x===r?{...x,[k]:e.target.value}:x))};return k==='who'?<select key={k} {...props}><option value="">{tr("Выберите сотрудника")}</option>{options}</select>:<input key={k} type={k==='title'?'text':'datetime-local'} {...props}/>})}<button onClick={()=>R(rows.filter(x=>x!==r))}>{tr("Убрать")}</button></div>)}{!!rows.length&&<button className="primary" disabled={rows.some(x=>!x.who||!x.a||!x.b)} onClick={()=>act({op:'tasks',rows})}>{tr("Назначить задачи (")}{rows.length})</button>}</section>}
+ {page===5&&<>{roles.slice(0,2).includes(me.role)&&<button className="primary" onClick={()=>open('Открыть время приёма')}>{tr("Добавить время приёма")}</button>}<p>{tr("Ссылка для родителей ·")} {location.origin}/#parents</p>{schedule}</>}
+ {page===6&&<section><form onSubmit={submit}><h2>{tr("Ежедневный график · Астана")}</h2><input type="hidden" name="op" value="hours"/><input type="time" required name="from" defaultValue={me.from}/><input type="time" required name="to" defaultValue={me.to}/><button className="primary">{tr("Сохранить часы")}</button></form><h2>{tr("Недоступность")}</h2>{me.blocks.map(x=><p key={x.id}>{x.title} · {x.a.replace('T',' ')} – {x.b.replace('T',' ')}<button onClick={()=>act({op:'remove',id:x.id})}><X/></button></p>)}<button className="soft" onClick={()=>open('Период недоступности')}>{tr("Добавить период")}</button><p>{tr("Изменения ограничивают новые назначения. Проверьте ранее назначенные задачи и записи.")}</p></section>}
+ </article></main></>}
+ {modal&&<div className="shade"><section className="dialog"><header><h2>{tr(modal.startsWith('Задача ')?'Карточка задачи':modal.startsWith('Запись ')&&modal!=='Запись подтверждена'?'Запись на приём':modal)}</h2><span/><button onClick={()=>open('')}><X/></button></header>
+ {modal==='Данные для входа'&&credentials?<><p>{credentials.name}</p><div className="codes">{tr('Логин')} <b>{credentials.login}</b>{tr('Пароль')} <b>{credentials.password.slice(0,4)} {credentials.password.slice(4)}</b></div>
+ <p>{tr('Пароль показывается один раз. Передайте его сотруднику лично.')}</p>
+ <button className="primary" onClick={()=>open('')}>{tr('Готово')}</button></>:modal==='Мой кабинет'?<><p>{me.name} · {tr(me.role)}</p><button onClick={()=>go(6)}>{tr("Мой график")}</button><button onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button></>:modal==='Уведомления'?<><button className="soft" onClick={async()=>{audio.current=new AudioContext();await audio.current.resume();beep();V(true);if('Notification'in window)await Notification.requestPermission()}}><Volume2/>{tr(sound?'Проверить сигнал':'Включить звук и уведомления')}</button><p>{tr("За 30 минут и при просрочке моих задач, пока открыта страница. Поверх окон — с разрешения браузера и ОС.")}</p>{alerts.map(t=><button key={t.id} onClick={()=>open('Задача '+t.id)}>{t.title} · {fmt(t.b)} {t.b.slice(11)}</button>)}</>:modal.startsWith('Задача ')?tasks.filter(t=>t.id===modal.slice(7)).map(t=><div key={t.id}><h3>{t.title}</h3><p>{tr("От кого ·")} {person(t.by).name}</p><p>{tr("Исполнитель ·")} {person(t.who).name}</p><p>{t.a.replace('T',' ')} — {t.b.replace('T',' ')}</p>{t.file&&<p><a href={t.file.url||'/api?file='+t.file.key} download={t.file.name}>{t.file.name}</a></p>}{(boss||id===t.who)&&<button className="primary" onClick={()=>act({op:'done',id:t.id})}>{tr(t.done?'Вернуть в работу':'Выполнено')}</button>}</div>):modal==='Запись подтверждена'?<p>{tr("Время приёма забронировано.")}</p>:<form onSubmit={submit}>
+ {modal==='Новая задача'?<><label>{tr("Задача")}<textarea name="title" required placeholder={tr("Что нужно сделать?")}/></label><label>{tr("Исполнитель")}<select name="who" defaultValue={id}>{send?<><option value="all">{tr("Все сотрудники")}</option>{options}</>:<option value={id}>{me.name}</option>}</select></label><div className="buttons">{['День','Неделя','Учебный год'].map((x,i)=><button type="button" key={x} className={period===i?'soft':''} onClick={()=>L(i)}>{tr(x)}</button>)}</div>
+ {(()=>{let year=+date.slice(0,4)-(+date.slice(5,7)<9);return <div key={period}><label>{tr("Начало")}<input required name="a" type="datetime-local" defaultValue={(period===2?year+'-09-01':date)+'T09:00'}/></label><label>{tr("Срок сдачи")}<input required name="b" type="datetime-local" defaultValue={(period===2?(year+1)+'-08-31':day(date,period*6))+'T17:00'}/></label></div>})()}<label>{tr("Прикрепить файл до 10 МБ")}<input lang={lang} type="file" name="file"/></label></>:modal==='Добавить сотрудника'?<><input name="op" type="hidden" value="add"/><input name="name" required placeholder={tr("ФИО")}/><p>{tr("Логин и пароль будут созданы автоматически.")}</p><input type="email" required name="email" placeholder={tr("Почта аккаунта ChatGPT")}/><select name="role">{roles.slice(1).map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></>:modal.startsWith('Запись ')?<>{slots.filter(x=>x.id===modal.slice(7)).map(x=><p key={x.id}>{person(x.who).name} · {fmt(x.a)} {x.a.slice(11)}</p>)}<input name="name" required placeholder={tr("Ваше имя")}/><input name="phone" type="tel" required placeholder={tr("Телефон")}/></>:<><input name="op" type="hidden" value={modal==='Период недоступности'?'block':'slot'}/>{modal==='Период недоступности'&&<input name="title" placeholder={tr("Причина, например курсы")}/>}{range}</>}
+ <button className="primary" disabled={busy}>{tr(modal==='Новая задача'?'Создать задачу':modal.startsWith('Запись ')?'Записаться':'Сохранить')}</button></form>}</section></div>}
+ {(err||alarm)&&<button className="toast" onClick={()=>{E('');A('')}}>{tr(err)||alarm}<X/></button>}</>
+}

@@ -1,0 +1,10 @@
+{
+ "name":"oylab2026",
+ "main":"cloud/worker.js",
+ "compatibility_date":"2026-05-01",
+ "workers_dev":true,
+ "assets":{"directory":"./cloud/web","binding":"ASSETS","run_worker_first":["/api"]},
+ "d1_databases":[{"binding":"DB","database_id": "ff01dfff-0000-4b14-bbce-82b56305574b","database_name": "oylab"}],
+ "r2_buckets":[{"binding":"BUCKET","bucket_name": "oylab","preview_bucket_name": "oylab"}],
+ "ratelimits":[{"name":"LIMIT","namespace_id":"708310","simple":{"limit":15,"period":60}}]
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OYLAB · Циклограмма школы</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fb;color:#191e39;font:16px/1.5 system-ui,sans-serif;display:grid;min-height:100svh;place-items:center;padding:18px}main{background:white;border-radius:24px;padding:clamp(22px,6vw,46px);width:min(100%,500px);box-shadow:0 18px 65px #22265312}header{display:flex;align-items:center;gap:6px}strong{margin-right:auto;font-size:24px;letter-spacing:1px}button{font:inherit;font-size:14px;border:0;border-radius:8px;padding:7px 10px;cursor:pointer;background:white;color:#565c71}button[aria-pressed=true]{background:#eeecff;color:#5141bf}h1{font-size:clamp(24px,5vw,32px);margin:36px 0 12px;line-height:1.2}p{color:#606982}a{display:block;text-decoration:none;color:white;background:#6253d6;border-radius:12px;font-weight:600;text-align:center;padding:14px;margin-top:30px}a:hover{background:#4939bc}html[lang=ru] [data-kk],html[lang=kk] [data-ru]{display:none}
+</style>
+<main>
+<header><strong>OYLAB</strong><button lang="kk" aria-pressed="false">ҚАЗ</button><button lang="ru" aria-pressed="true">РУС</button></header>
+<h1 data-ru>Циклограмма школы</h1><h1 data-kk>Мектеп циклограммасы</h1>
+<p data-ru>Для входа в школьный кабинет используйте адрес Cloudflare, который выдал директор. Общий адрес появится здесь после подключения сервера.</p><p data-kk>Мектеп кабинетіне кіру үшін директор берген Cloudflare сілтемесін пайдаланыңыз. Сервер қосылғаннан кейін ортақ сілтеме осында көрсетіледі.</p>
+</main>
+<script>
+const buttons=document.querySelectorAll('button')
+function setLanguage(lang){
+document.documentElement.lang=lang
+document.title='OYLAB · '+document.querySelector('h1[data-'+lang+']').textContent
+buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.lang===lang)))
+try{localStorage.setItem('oylab-language',lang)}catch{}
+}
+buttons.forEach(b=>b.onclick=()=>setLanguage(b.lang))
+try{if(localStorage.getItem('oylab-language')==='kk')setLanguage('kk')}catch{}
+</script>
+</html>
