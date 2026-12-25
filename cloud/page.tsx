@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client'
+import {reminders,caption,ring,signal} from './reminders.mjs'
 import {TaskResult} from '../app/task-result'
 import {canAssign} from '../app/model'
 import {useEffect,useState,useRef} from 'react'
@@ -21,7 +22,7 @@ const nav=['Циклограмма','Календарь','Сводная таб�
 const icons=[LayoutDashboard,CalendarDays,Table2,Users,FileUp,CalendarCheck,Clock3]
 const labels=['Всего задач','В работе','Выполнено','Просрочено']
 const short=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
-const status=t=>t.done?2:t.b<stamp()?3:1
+const status=t=>t.done?2:t.b<=stamp()?3:1
 const initial=n=>n.split(' ').map(x=>x[0]).slice(0,2).join('')
 async function api(q?,file?){
  const f=new FormData();f.set('q',JSON.stringify(q||{}));if(file?.size)f.set('file',file)
@@ -77,23 +78,71 @@ export default function Page(){
  const fmt=(d,opt={day:'numeric',month:'long'})=>new Date(d.slice(0,10)+'T12:00').toLocaleDateString(lang==='kk'?'kk-KZ':'ru',opt)
 const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
 
- const [s,S]=useState(null),[page,P]=useState(0),[modal,M]=useState(''),[date,D]=useState(''),[filter,F]=useState(0),[who,W]=useState(''),[err,E]=useState(''),[rows,R]=useState([]),[menu,U]=useState(false),[now,N]=useState(''),[alarm,A]=useState(''),[sound,V]=useState(false),[parent,H]=useState(false),[busy,B]=useState(false),[period,L]=useState(0)
- const audio=useRef(null),seen=useRef(new Set())
+ const [s,S]=useState(null),[page,P]=useState(0),[modal,M]=useState(''),[date,D]=useState(''),[filter,F]=useState(0),[who,W]=useState(''),[err,E]=useState(''),[rows,R]=useState([]),[menu,U]=useState(false),[now,N]=useState(''),[parent,H]=useState(false),[busy,B]=useState(false),[period,L]=useState(0)
+ const [mode,setMode]=useState('waiting'),[permission,setPermission]=useState('default')
+ const audio=useRef(null),played=useRef(new Set()),notified=useRef(new Set())
+ const kz=lang==='kk'
+ const active=s?.id&&!parent&&!s.locked
+ const due=reminders(s?.tasks||[],active?s.id:null,now)
+ const summary=due.map(({task,minutes})=>caption(minutes,kz)+' · '+task.title+' · '+task.b.replace('T',' ')).join('\n')
+ function enableAudio(test=false){
+  try{
+   let c=audio.current
+   if(!c||c.state==='closed'){
+    const Audio=window.AudioContext||window.webkitAudioContext
+    c=audio.current=new Audio()
+    c.onstatechange=()=>setMode(m=>m==='muted'?m:c.state==='running'?'on':'waiting')
+   }
+   const ready=()=>{setMode(c.state==='running'?'on':'waiting');if(test)ring(c)}
+   if(c.state==='running')ready()
+   else c.resume().then(ready).catch(()=>setMode('waiting'))
+  }catch{setMode('unavailable')}
+ }
+ useEffect(()=>{
+  if(mode!=='waiting')return
+  const unlock=()=>enableAudio()
+  window.addEventListener('click',unlock,true)
+  window.addEventListener('keydown',unlock,true)
+  return()=>{window.removeEventListener('click',unlock,true);window.removeEventListener('keydown',unlock,true)}
+ },[mode])
+ useEffect(()=>{
+  const sync=()=>{
+   N(stamp())
+   setPermission('Notification' in window?Notification.permission:'unavailable')
+   if(document.visibilityState==='visible'&&active)refresh()
+  }
+  setPermission('Notification' in window?Notification.permission:'unavailable')
+  document.addEventListener('visibilitychange',sync)
+  window.addEventListener('focus',sync)
+  return()=>{document.removeEventListener('visibilitychange',sync);window.removeEventListener('focus',sync)}
+ },[active])
+ useEffect(()=>{
+  const title='OYLAB · '+(kz?'Мектеп циклограммасы':'Циклограмма школы')
+  document.title=due.length?'🔔 '+due.length+' · '+caption(due[0].minutes,kz)+' · OYLAB':title
+  if(!active){played.current.clear();notified.current.clear();return}
+  if(mode==='on')signal(due,played.current,()=>ring(audio.current))
+  if(permission==='granted')signal(due,notified.current,fresh=>{
+   try{
+    const notice=new Notification('OYLAB · '+caption(fresh[0].minutes,kz),{
+     body:fresh.map(x=>x.task.title+' · '+x.task.b.replace('T',' ')).join('\n'),
+     tag:'oylab-'+fresh[0].key,requireInteraction:true,silent:mode!=='waiting'&&mode!=='unavailable'
+    })
+    notice.onclick=()=>{window.focus();open('Уведомления');notice.close()}
+    return true
+   }catch{setPermission('unavailable');return false}
+  })
+ },[now,s,mode,permission,parent,lang])
+
  const today=now.slice(0,10)
  async function refresh(){
- try{let data=await api();S(data);if(data.locked){C(null);M('');P(0);R([]);A('');U(false);F(0);W('');H(location.hash.startsWith('#parents/'))}else if(!data.empty&&!data.id)H(true)}catch(e){E(e.message)}
+ try{let data=await api();S(data);if(data.locked){C(null);M('');P(0);R([]);U(false);F(0);W('');H(location.hash.startsWith('#parents/'))}else if(!data.empty&&!data.id)H(true)}catch(e){E(e.message)}
  }
  useEffect(()=>{D(day(stamp()));N(stamp());H(location.hash.startsWith('#parents/'));refresh();let t=setInterval(()=>N(stamp()),10000);return()=>clearInterval(t)},[])
  useEffect(()=>{if(!s||s.empty||s.locked)return;let i=setInterval(refresh,30000);return()=>clearInterval(i)},[s?.locked,s?.empty,!!s])
- function beep(){let c=audio.current;if(!c)return;let o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=760;g.gain.value=.12;g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.85);o.start();o.stop(c.currentTime+.9)}
- useEffect(()=>{if(!s||parent||s.empty||s.locked)return
- const due=s.tasks.filter(t=>!t.done&&t.who===s.id&&Date.parse(t.b+'Z')-Date.parse(now+'Z')<=1800000).filter(t=>{let k=t.id+t.b+status(t);if(seen.current.has(k))return false;seen.current.add(k);return true})
- if(due.length){const msg=due.map(t=>tr(t.b<now?'Срок истёк':'Осталось до 30 минут')+' · '+t.title+' · '+t.b.replace('T',' ')).join('\n');A(msg);beep();try{if(sound&&Notification.permission==='granted')new Notification('OYLAB',{body:msg})}catch{}}
- },[now,s,sound,parent])
  if(!s)return <main>{tr(err||'Загрузка OYLAB…')}</main>
  if(s.locked)return <main className="welcome"><section>
  <header><strong><i><BookOpenCheck/></i>OYLAB</strong><span/>{toggle}</header>
- <h1>{tr('Вход в OYLAB')}</h1>
+ <h1>{tr('Вход в OYLAB')}</h1><small>{kz?'Тапсырма ескертулері · 30, 15 және 5 мин':'Напоминания о задачах · за 30, 15 и 5 минут'}</small>
  {modal==='Создать школу'?<form onSubmit={submit}>
  <input type="hidden" name="op" value="start"/>
  <label>{tr('Название школы')}<input required name="school" maxLength={180}/></label>
@@ -119,7 +168,7 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  await refresh()
  if(result.credentials){C(result.credentials);open('Данные для входа');return}
  if(q.op==='login'){H(false);go(0);return}
- if(q.op==='done'){F(0);A('');open('Задача '+q.id);return true}
+ if(q.op==='done'){F(0);open('Задача '+q.id);return true}
  if(q.op==='start')go(0);if(q.op==='tasks'){R([]);go(boss?2:0)}
  open(q.op==='book'?'Запись подтверждена':'');return true
  }catch(e){E(e.message)}finally{B(false)}
@@ -127,7 +176,7 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  const on=(t,d)=>t.a.slice(0,10)<=d&&t.b.slice(0,10)>=d
  const list=tasks.filter(t=>(page===2||on(t,date))&&(!who||t.who===who)).sort((x,y)=>x.b.localeCompare(y.b))
  const visible=list.filter(t=>!filter||status(t)===filter)
- const alerts=tasks.filter(t=>!t.done&&Date.parse(t.b+'Z')-Date.parse(now+'Z')<=1800000)
+
  const options=people.map(p=><option key={p.id} value={p.id}>{p.name} · {tr(p.role)}</option>)
  const avatar=p=><span className={'avatar c'+(people.indexOf(p)%4)}>{initial(p.name)}</span>
  function move(n){let d=new Date(date.slice(0,7)+'-01');d.setUTCMonth(d.getUTCMonth()+n);D(day(d.toISOString()))}
@@ -146,8 +195,14 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  return <>{parent?<main className="parent"><header>{logo}<span/>{toggle}</header><h1>{tr("Запись на личный приём")}</h1><p>{s.school} {tr("· Время Астаны")} </p>{!schedule.length&&<p>{tr('Нет свободных окон')}</p>}{schedule}{!me&&<a className="entry" href="/" onClick={e=>{e.preventDefault();location.hash="";location.reload()}}>{tr('Войти в кабинет')}</a>}{me&&<button onClick={()=>location.replace('/')}>{tr("Мой кабинет")}</button>}</main>:<>
  <aside className={menu?'show':''}>{logo}<small>{tr("РАБОЧЕЕ ПРОСТРАНСТВО")}</small>{nav.map((x,i)=>{let Icon=icons[i];return (boss||![2,3].includes(i))&&(send||i!==4)?<button className={page===i?'selected':''} key={x} onClick={()=>go(i)}><Icon/>{tr(x)}</button>:null})}<div style={{flex:1}}/><button onClick={()=>{location.hash='parents/'+s.code;location.reload()}}><UserRound/>{tr("Для родителей")}</button><button onClick={()=>open('Мой кабинет')}>{avatar(me)}<div>{me.name}<small>{tr(me.role)}</small></div><ChevronsUpDown/></button></aside>
  {menu&&<div className="shade" onClick={()=>U(false)}/>}
- <main><header className="top"><button className="mobile" onClick={()=>U(true)}><Menu/></button><School/>{s.school}<span/>{toggle}<button className="exit" onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button><button className="bell"  onClick={()=>open('Уведомления')}><Bell/>{alerts.length>0&&<i/>}</button></header>
- <article><header><div><h1>{tr(nav[page])}</h1><small>{tr(me.role)} · {+today.slice(0,4)-(+today.slice(5,7)<9)}–{+today.slice(0,4)+(+today.slice(5,7)>=9)} {tr("учебный год")}</small></div><span/><button className="primary" onClick={()=>{L(0);open('Новая задача')}}><Plus/>{tr("Новая задача")}</button></header>
+ <main><header className="top"><button className="mobile" onClick={()=>U(true)}><Menu/></button><School/>{s.school}<span/>{toggle}<button className="exit" onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button><button aria-label={tr("Уведомления")} className={due.length?"bell urgentBell":"bell"} onClick={()=>open('Уведомления')}><Bell/>{due.length>0&&<i>{due.length}</i>}</button></header>
+ <article>
+ {due.length>0&&<div role="alert" className={'deadline '+(due[0].stage<=5?'critical':'')} title={summary}>
+ <button className="deadlineTask" onClick={()=>open('Задача '+due[0].task.id)}><Bell/><div><b>{caption(due[0].minutes,kz)} · {fmt(due[0].task.b)}, {due[0].task.b.slice(11)}</b><span>{due[0].task.title}</span></div></button>
+ {due.length>1&&<button onClick={()=>open('Уведомления')}>{kz?'Барлығы':'Все'} ({due.length})</button>}
+ {mode!=='on'&&<button onClick={()=>enableAudio(true)}><Volume2/>{kz?'Дыбысты қосу':'Включить звук'}</button>}
+ </div>}
+ <header><div><h1>{tr(nav[page])}</h1><small>{tr(me.role)} · {+today.slice(0,4)-(+today.slice(5,7)<9)}–{+today.slice(0,4)+(+today.slice(5,7)>=9)} {tr("учебный год")}</small></div><span/><button className="primary" onClick={()=>{L(0);open('Новая задача')}}><Plus/>{tr("Новая задача")}</button></header>
  {[0,2].includes(page)&&<>
  <div className="stats">{labels.map((l,i)=>{const Icon=[ClipboardList,CircleDashed,CheckCircle2,AlarmClock][i];return <button key={l} className={'stat c'+i+(filter===i&&i?' picked':'')} onClick={()=>F(i===filter?0:i)}><i><Icon/></i><div><small>{tr(l)}</small><b>{i?list.filter(t=>status(t)===i).length:list.length}</b></div></button>})}</div>
  <div className={page===0?'layout':''}><div>{page===0&&<section className="strip"><header><button onClick={()=>D(day(date,-7))}><ChevronLeft/></button><b>{fmt(week(date))} – {fmt(day(week(date),6))}</b><button onClick={()=>D(day(date,7))}><ChevronRight/></button><span/><button className="soft" onClick={()=>D(today)}>{tr("Сегодня")}</button></header><div className="grid">{short.map((x,i)=>{let d=day(week(date),i);return <button key={x} className={date===d?'active':''} onClick={()=>{D(d);F(0)}}>{tr(x)}<b>{+d.slice(-2)}</b></button>})}</div></section>}
@@ -164,11 +219,21 @@ const month=d=>fmt(d,{month:'long',year:'numeric'}).replace(' г.','')
  {modal&&<div className="shade"><section className="dialog"><header><h2>{tr(modal.startsWith('Задача ')?'Карточка задачи':modal.startsWith('Запись ')&&modal!=='Запись подтверждена'?'Запись на приём':modal)}</h2><span/><button onClick={()=>open('')}><X/></button></header>
  {modal==='Данные для входа'&&credentials?<><p>{credentials.name}</p><div className="codes">{tr('Логин')} <b>{credentials.login}</b>{tr('Пароль')} <b>{credentials.password.slice(0,5)} {credentials.password.slice(5)}</b></div>
  <p>{tr('Пароль показывается один раз. Передайте его сотруднику лично.')}</p>
- <button className="primary" onClick={()=>open('')}>{tr('Готово')}</button></>:modal==='Мой кабинет'?<><p>{me.name} · {tr(me.role)}</p><button onClick={()=>go(6)}>{tr("Мой график")}</button><button onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button></>:modal==='Уведомления'?<><button className="soft" onClick={async()=>{audio.current=new AudioContext();await audio.current.resume();beep();V(true);if('Notification'in window)await Notification.requestPermission()}}><Volume2/>{tr(sound?'Проверить сигнал':'Включить звук и уведомления')}</button><p>{tr("За 30 минут и при просрочке моих задач, пока открыта страница. Поверх окон — с разрешения браузера и ОС.")}</p>{alerts.map(t=><button key={t.id} onClick={()=>open('Задача '+t.id)}>{t.title} · {fmt(t.b)} {t.b.slice(11)}</button>)}</>:modal.startsWith('Задача ')?tasks.filter(t=>t.id===modal.slice(7)).map(t=><div key={t.id}><h3>{t.title}</h3><p>{tr("От кого ·")} {person(t.by).name}</p><p>{tr("Исполнитель ·")} {person(t.who).name}</p><p>{t.a.replace('T',' ')} — {t.b.replace('T',' ')}</p>{t.file&&<p><a href={t.file.url||'/api?file='+t.file.key} download={t.file.name}>{t.file.name}</a></p>}<TaskResult task={t} author={person(t.completedBy)?.name} canFinish={boss||id===t.who} lang={lang} busy={busy} act={act}/></div>):modal==='Запись подтверждена'?<p>{tr("Время приёма забронировано.")}</p>:<form onSubmit={submit}>
+ <button className="primary" onClick={()=>open('')}>{tr('Готово')}</button></>:modal==='Мой кабинет'?<><p>{me.name} · {tr(me.role)}</p><button onClick={()=>go(6)}>{tr("Мой график")}</button><button onClick={()=>act({op:'logout'})}>{tr('Выйти')}</button></>:modal==='Уведомления'?<div className="noticeSettings">
+ <h3>{kz?'Менің тапсырмаларым':'Мои задачи'}</h3>
+ <p>{kz?'Тапсыруға 30, 15 және 5 минут қалғанда әрі мерзімі жеткенде ескертеміз.':'Напомним за 30, 15 и 5 минут до сдачи и при наступлении срока.'}</p>
+ <button className="soft" onClick={()=>enableAudio(true)}><Volume2/>{mode==='on'?(kz?'Дыбысты тексеру':'Проверить звук'):(kz?'Дыбысты қосу':'Включить звук')}</button>
+ {mode==='on'&&<button onClick={()=>setMode('muted')}>{kz?'Дыбысты өшіру':'Выключить звук'}</button>}
+ {mode==='unavailable'&&<p>{kz?'Бұл браузерде дыбыс қолжетімсіз':'Браузер не поддерживает звук'}</p>}
+ {permission==='default'?<button className="soft" onClick={async()=>{try{setPermission(await Notification.requestPermission())}catch{setPermission('unavailable')}}}><Bell/>{kz?'Жүйелік хабарламаларды қосу':'Включить системные уведомления'}</button>:<p>{permission==='granted'?(kz?'Жүйелік хабарламалар қосылды':'Системные уведомления включены'):permission==='denied'?(kz?'Браузер баптауларында хабарламаларға рұқсат беріңіз.':'Разрешите уведомления для сайта в настройках браузера.'):(kz?'Жүйелік хабарламалар қолжетімсіз':'Системные уведомления недоступны')}</p>}
+ <small>{kz?'OYLAB бетін ашық ұстаңыз. Фондық режимде ескерту кешігуі мүмкін.':'Оставьте OYLAB открытым. В фоновой вкладке возможны задержки.'}</small>
+ {due.length===0&&<p>{kz?'Шұғыл тапсырма жоқ':'Срочных задач нет'}</p>}
+ {due.map(({task:t,minutes})=><button className="noticeRow" key={t.id} onClick={()=>open('Задача '+t.id)}><b>{caption(minutes,kz)}</b>{t.title}<small>{fmt(t.b)} · {t.b.slice(11)}</small></button>)}
+</div>:modal.startsWith('Задача ')?tasks.filter(t=>t.id===modal.slice(7)).map(t=><div key={t.id}><h3>{t.title}</h3><p>{tr("От кого ·")} {person(t.by).name}</p><p>{tr("Исполнитель ·")} {person(t.who).name}</p><p>{t.a.replace('T',' ')} — {t.b.replace('T',' ')}</p>{t.file&&<p><a href={t.file.url||'/api?file='+t.file.key} download={t.file.name}>{t.file.name}</a></p>}<TaskResult task={t} author={person(t.completedBy)?.name} canFinish={boss||id===t.who} lang={lang} busy={busy} act={act}/></div>):modal==='Запись подтверждена'?<p>{tr("Время приёма забронировано.")}</p>:<form onSubmit={submit}>
  {modal==='Новая задача'?<><label>{tr("Задача")}<textarea name="title" required placeholder={tr("Что нужно сделать?")}/></label><label>{tr("Исполнитель")}<select name="who" defaultValue={id}>{canAssign(s,me)?<><option value="all">{tr("Все сотрудники")}</option>{options}</>:<option value={id}>{me.name}</option>}</select></label><div className="buttons">{['День','Неделя','Учебный год'].map((x,i)=><button type="button" key={x} className={period===i?'soft':''} onClick={()=>L(i)}>{tr(x)}</button>)}</div>
  {(()=>{let year=+date.slice(0,4)-(+date.slice(5,7)<9);return <div key={period}><label>{tr("Начало")}<input required name="a" type="datetime-local" defaultValue={(period===2?year+'-09-01':date)+'T09:00'}/></label><label>{tr("Срок сдачи")}<input required name="b" type="datetime-local" defaultValue={(period===2?(year+1)+'-08-31':day(date,period*6))+'T17:00'}/></label></div>})()}<label>{tr("Прикрепить файл до 10 МБ")}<input lang={lang} type="file" name="file"/></label></>:modal==='Добавить сотрудника'?<><input name="op" type="hidden" value="add"/><input name="name" required placeholder={tr("ФИО")}/><p>{tr("Логин и пароль будут созданы автоматически.")}</p><select name="role">{roles.slice(1).map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></>:modal.startsWith('Запись ')?<>{slots.filter(x=>x.id===modal.slice(7)).map(x=><p key={x.id}>{person(x.who).name} · {fmt(x.a)} {x.a.slice(11)}</p>)}<input name="name" required placeholder={tr("Ваше имя")}/><input name="phone" type="tel" required placeholder={tr("Телефон")}/></>:<><input name="op" type="hidden" value={modal==='Период недоступности'?'block':'slot'}/>{modal==='Период недоступности'&&<input name="title" placeholder={tr("Причина, например курсы")}/>}{range}</>}
  <button className="primary" disabled={busy}>{tr(modal==='Новая задача'?'Создать задачу':modal.startsWith('Запись ')?'Записаться':'Сохранить')}</button></form>}</section></div>}
- {(err||alarm)&&<button className="toast" onClick={()=>{E('');A('')}}>{tr(err)||alarm}<X/></button>}</>
+ {err&&<button className="toast" onClick={()=>{E('')}}>{tr(err)}<X/></button>}</>
 }
 
 import {createRoot} from 'react-dom/client'
